@@ -24,8 +24,8 @@ def load_inputs(cfg):
     if cfg.get('obs_columns') or cfg.get('obs_constants'):
         query.obs = io.adapt_obs(query.obs, cfg)
     if profile == 'matched_control':
-        query.obs[cfg['matched_control'].get('query_key', 'query')] = str(cfg['matched_control'].get('query_value', '1'))
-        organ = cfg['matched_control'].get('organ_key', 'organ')
+        query.obs[cfg['matched_control'].get('query_key', 'atlas_partition')] = str(cfg['matched_control'].get('query_value', '1'))
+        organ = cfg['matched_control'].get('organ_key', 'tissue')
         if organ not in query.obs:
             query.obs[organ] = 'Unknown'
         effective = io.ensure_workflow_config(query, cfg['matched_control'])
@@ -43,7 +43,7 @@ def load_inputs(cfg):
 
 def read_reference(cfg, effective):
     root = Path(cfg['paths']['reference_dir'])
-    metadata = json.loads((root / 'reference.json').read_text())
+    metadata = io.canonicalize_settings(json.loads((root / 'reference.json').read_text()))
     immutable = ['latent_key', 'source_k', 'query_key', 'source_value', 'broad_group_key', 'fine_group_key', 'organ_key', 'donor_key', 'analysis_axis_key', 'analysis_control_label', 'baseline_min_normal_cells', 'baseline_min_normal_donors', 'exclude_broad_groups', 'exclude_fine_groups', 'cohort_filters', 'high_shift_quantile']
     for key in immutable:
         if effective[key] != metadata['matched_control'][key]:

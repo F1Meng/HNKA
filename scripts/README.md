@@ -2,32 +2,58 @@
 
 ## Reference resources
 
-Place the reference bundle in `resources/hnka/`:
+Download the atlas and frozen reference from [HNKA](https://huggingface.co/datasets/F1Meng/HNKA), and mapping models from [HNKA-model](https://huggingface.co/F1Meng/HNKA-model).
 
-```text
-resources/hnka/
-├── atlas.h5ad
-├── model/
-│   ├── model_params.pt
-│   ├── attr.pkl
-│   └── var_names.csv
-└── reference/
-    ├── reference.json
-    ├── geometry.npz
-    └── controls.csv.gz
+From the repository root:
+
+```bash
+python3.9 -m pip install huggingface_hub
+hf auth login
+hf download F1Meng/HNKA hnka-atlas.h5ad reference/reference.json reference/geometry.npz reference/controls.csv.gz \
+  --repo-type dataset --local-dir resources/HNKA
+hf download F1Meng/HNKA-model healthy_reference/model_params.pt healthy_reference/attr.pkl healthy_reference/var_names.csv \
+  --local-dir resources/HNKA-model
 ```
 
-The YAML files in `scripts/configs/` specify the input, model, reference and output paths. Relative paths resolve from the configuration file's directory.
+## Input data
+
+H5AD with raw NK-cell counts in `X`, unique cell identifiers and gene symbols in `var_names`, `var["gene_name"]` or `var["feature_name"]`. At least 80% of the model's 3,000-gene panel must be present.
+
+Query metadata in `obs`:
+
+| Column | Content |
+| --- | --- |
+| `donor_id` | Donor identifier |
+| `mapping_batch` | Batch condition for atlas mapping |
+| `stimulation_condition` | Cytokine stimulation condition, including `No stimulation` controls; required for stimulation analysis |
+| `stimulation_duration` | `acute` (2 days) or `chronic` (7 days); required for stimulation analysis |
+
+Atlas fields: `pathological_context`, `disease_condition`, `tissue`, `nk_compartment`, `nk_state` and `atlas_partition` (`0`: reference; `1`: analysis, including Normal controls).
 
 ## Mapping and analysis
 
-Place raw NK-cell counts in `data/query.h5ad`, with gene symbols in `var_names` and `donor_id` and `combined_batch` in `obs`.
+Set input and output paths in [external_query.yaml](configs/external_query.yaml):
 
 ```bash
-python scripts/run_exceedance.py map --config scripts/configs/external_query.yaml
-python scripts/run_exceedance.py analyze --config scripts/configs/external_query.yaml
+python3.9 scripts/run_exceedance.py map --config scripts/configs/external_query.yaml
+python3.9 scripts/run_exceedance.py analyze --config scripts/configs/external_query.yaml
 ```
 
-Analysis saves density and state-shift figures as PNG and PDF in the output directory. To draw figures from existing result tables, use `plot` with the same configuration.
+Mapping writes `obsm["X_scpoliall"]`, `nk_compartment`, `nk_state` and their support values.
 
-For perturbation analysis, use `scripts/configs/perturbation.yaml` and include `perturbation` and `timepoint_label` in `obs`. This compares perturbations with controls at the same time point. Field names can be adapted with `obs_columns` in the configuration.
+For stimulation analysis, use [perturbation.yaml](configs/perturbation.yaml), with unstimulated controls at each duration.
+
+For mapped input, set `paths.mapped_h5ad` and run `analyze`. Required fields:
+
+| Analysis | `obs` columns | `obsm` key |
+| --- | --- | --- |
+| External query | `donor_id`, `nk_compartment`, `nk_state` | `X_scpoliall` |
+| Stimulation | `donor_id`, `stimulation_condition`, `stimulation_duration`, `nk_state`, `nk_state_support` | `X_scpoliall` |
+
+Paths are relative to the YAML file. Custom input columns can be assigned through `obs_columns`.
+
+To plot existing results:
+
+```bash
+python3.9 scripts/run_exceedance.py plot --config scripts/configs/external_query.yaml
+```

@@ -7,4 +7,4 @@ h5py>=3.9,<4
 pynndescent==0.5.13
 numba==0.60.0
 PyYAML>=6,<7
-matplotlib==3.9.4
+matplotlib==3.9.1

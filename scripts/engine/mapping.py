@@ -126,7 +126,8 @@ def map_query(cfg, output_path):
     import anndata as ad
     import torch
     from scarches.models.scpoli import scPoli
-    from .inputs import read_atlas, adapt_obs
+    from .inputs import read_atlas, adapt_obs, FIELD_ALIASES
+    from copy import deepcopy
     path = Path(output_path)
     if path.exists():
         raise FileExistsError(path)
@@ -144,9 +145,18 @@ def map_query(cfg, output_path):
     genes = _read_model_gene_index(model_dir)
     attr = _model_attr(model_dir)
     for attrkey, cfgkey in [('condition_keys_', 'condition_keys'), ('cell_type_keys_', 'query_label_keys')]:
-        if list(attr.get(attrkey, [])) != list(settings['mapping'][cfgkey]):
+        model_keys = [FIELD_ALIASES.get(key, key) for key in attr.get(attrkey, [])]
+        if model_keys != list(settings['mapping'][cfgkey]):
             raise ValueError(f'Model {attrkey} does not match mapping configuration')
-    prepared = _prepare_query_for_model(query, genes, settings)
+    # Keep the model's registered condition names when loading older bundles.
+    model_settings = deepcopy(settings)
+    model_settings['mapping']['condition_keys'] = list(attr['condition_keys_'])
+    model_query = query.copy()
+    for key in attr['condition_keys_']:
+        canonical = FIELD_ALIASES.get(key, key)
+        if key != canonical:
+            model_query.obs[key] = query.obs[canonical].copy()
+    prepared = _prepare_query_for_model(model_query, genes, model_settings)
     model = scPoli.load_query_data(adata=prepared, reference_model=str(model_dir), labeled_indices=[], unknown_ct_names=[settings['mapping']['unknown_label']], map_location=None if torch.cuda.is_available() else torch.device('cpu'))
     model.model.eval()
     if torch.cuda.is_available():

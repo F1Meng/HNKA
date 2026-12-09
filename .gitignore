@@ -32,5 +32,5 @@ demo/
 .envrc
 *.pem
 *.key
-/supporting_data/*
-!/supporting_data/.gitkeep
+!/examples/atlas.h5ad
+!/examples/query_mapped.h5ad

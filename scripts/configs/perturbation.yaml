@@ -3,22 +3,31 @@ input_mode: mapped
 control_mode: internal
 by_perturbation: true
 paths:
-  atlas_h5ad: ../../resources/hnka/atlas.h5ad
+  atlas_h5ad: ../../resources/HNKA/hnka-atlas.h5ad
   mapped_h5ad: ../../outputs/perturbation_mapped.h5ad
   query_h5ad: ../../data/query.h5ad
-  model_dir: ../../resources/hnka/model
+  model_dir: ../../resources/HNKA-model/healthy_reference
   output_dir: ../../outputs/perturbation
 perturbation_control:
   neighbor_backend: pynndescent
+  mapping:
+    latent_key: X_scpoliall
+    primary_label_key: nk_state
+    secondary_label_key: nk_compartment
+    condition_keys: [mapping_batch, donor_id]
+    query_label_keys: [NK_poli_manno_v1, NK_poli_manno_low, NK_poli_manno_v3]
   healthy_reference:
     k: 30
-    query_key: query
+    query_key: atlas_partition
     query_value: 0
   healthy_timepoint_reference:
     min_control_cells: 20
     min_control_donors: 2
   design:
-    timepoint_key: timepoint_label
+    perturbation_key: stimulation_condition
+    donor_id_key: donor_id
+    timepoint_key: stimulation_duration
+    sample_unit_fields: [donor_id, stimulation_condition]
     min_cells_per_sample_unit: 20
   state_summary:
     label_support_min: 0.60

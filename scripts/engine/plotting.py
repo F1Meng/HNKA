@@ -29,7 +29,7 @@ def donor_means(cells, cfg):
         group = settings["design"]["perturbation_key"]
         donor = settings["design"]["donor_id_key"]
         metric = "healthy_timepoint_exceedance"
-        keys = ["timepoint_label", group, donor]
+        keys = ["stimulation_duration", group, donor]
         minimum = int(settings["design"]["min_cells_per_sample_unit"])
         work = summary._distribution_cells(cells, settings)
     work = work.loc[np.isfinite(pd.to_numeric(work[metric], errors="coerce"))]
@@ -51,8 +51,14 @@ def atlas_palette(path, state_key):
     from anndata._io.specs import read_elem
 
     with h5py.File(path, "r") as atlas:
-        states = read_elem(atlas["obs"][state_key]).categories.astype(str)
-        colors = read_elem(atlas["uns"][state_key + "_colors"])
+        source_key = state_key
+        if inputs.is_legacy_atlas(atlas['obs'].keys()) and state_key == 'nk_state':
+            source_key = 'NK_manno_level3extend'
+        elif source_key not in atlas["obs"]:
+            source_key = next((old for old, new in inputs.FIELD_ALIASES.items()
+                               if new == state_key and old in atlas["obs"]), state_key)
+        states = read_elem(atlas["obs"][source_key]).categories.astype(str)
+        colors = read_elem(atlas["uns"][source_key + "_colors"])
     if len(states) != len(colors):
         raise ValueError(f"Atlas state/color counts differ for {state_key}")
     return dict(zip(states, colors))
@@ -136,7 +142,7 @@ def plot_results(cfg):
     destination = root / "figures"
     if destination.exists():
         raise FileExistsError(destination)
-    cells = pd.read_csv(root / "cell_scores.csv.gz", index_col="cell_id")
+    cells = inputs.read_cells(root / "cell_scores.csv.gz")
     means = donor_means(cells, cfg)
     with tempfile.TemporaryDirectory(prefix=".plot-", dir=root) as temporary:
         stage = Path(temporary) / "figures"
@@ -150,18 +156,20 @@ def plot_results(cfg):
                 palette = atlas_palette(cfg["paths"]["atlas_h5ad"], state_key)
                 palette.update(settings.get(palette_key, {}))
                 for path in sorted(root.glob(level + "_*.csv")):
-                    table = pd.read_csv(path)
+                    table = inputs.canonicalize_obs(pd.read_csv(path))
                     title = str(table.case_group.iloc[0]) if len(table) else level
                     plot_shifts(table, state_key, stage / path.stem, title, palette)
         else:
-            table = pd.read_csv(root / "state_shifts.csv")
+            table = inputs.canonicalize_obs(pd.read_csv(root / "state_shifts.csv"))
             state_key = cfg["perturbation_control"]["mapping"]["primary_label_key"]
+            if 'nk_state' not in table and 'level3' in table:
+                table = table.rename(columns={'level3': 'nk_state'})
             palette = atlas_palette(cfg["paths"]["atlas_h5ad"], state_key)
-            for timepoint in sorted(cells.timepoint_label.dropna().astype(str).unique()):
+            for timepoint in sorted(cells.stimulation_duration.dropna().astype(str).unique()):
                 name = quote(timepoint, safe="") or "timepoint"
-                plot_density(means.loc[means.timepoint_label.astype(str).eq(timepoint)],
+                plot_density(means.loc[means.stimulation_duration.astype(str).eq(timepoint)],
                              stage / ("mean_exceedance_density_" + name), timepoint)
-                plot_shifts(table.loc[table.timepoint_label.astype(str).eq(timepoint)], "level3",
+                plot_shifts(table.loc[table.stimulation_duration.astype(str).eq(timepoint)], 'nk_state',
                             stage / ("state_shifts_" + name), timepoint, palette, eligible_only=True)
         stage.rename(destination)
     return {"figures_dir": str(destination)}

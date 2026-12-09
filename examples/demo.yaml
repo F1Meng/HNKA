@@ -1,0 +1,14 @@
+profile: perturbation_control
+input_mode: mapped
+control_mode: internal
+by_perturbation: true
+paths:
+  atlas_h5ad: atlas.h5ad
+  mapped_h5ad: query_mapped.h5ad
+  output_dir: ../outputs/demo
+perturbation_control:
+  neighbor_backend: sklearn
+  mapping:
+    random_seed: 0
+  design:
+    timepoint_key: stimulation_duration

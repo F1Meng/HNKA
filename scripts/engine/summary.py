@@ -186,7 +186,7 @@ def build_state_shifts(
     metric_key = "healthy_timepoint_exceedance"
     high_key = "healthy_timepoint_q90_flag"
     required = {
-        state_key, support_key, perturbation_key, donor_key, "timepoint_label", metric_key, high_key,
+        state_key, support_key, perturbation_key, donor_key, "stimulation_duration", metric_key, high_key,
     }
     missing = sorted(required - set(mapped_obs.columns))
     if missing:
@@ -198,7 +198,7 @@ def build_state_shifts(
         & work[state_key].notna()
         & work[donor_key].notna()
         & work[perturbation_key].notna()
-        & work["timepoint_label"].notna()
+        & work["stimulation_duration"].notna()
     ].copy()
     work[state_key] = work[state_key].astype(str)
     work[donor_key] = work[donor_key].astype(str)
@@ -224,7 +224,7 @@ def build_state_shifts(
         return shares, highs.sum(axis=0), int(valid_units.sum())
 
     records: list[dict[str, Any]] = []
-    for timepoint, timepoint_df in work.groupby("timepoint_label", observed=True, sort=True):
+    for timepoint, timepoint_df in work.groupby("stimulation_duration", observed=True, sort=True):
         case_df = timepoint_df.loc[~timepoint_df[perturbation_key].eq(control_label)].copy()
         control_df = timepoint_df.loc[timepoint_df[perturbation_key].eq(control_label)].copy()
         states = sorted(case_df[state_key].unique().tolist())
@@ -333,8 +333,8 @@ def build_state_shifts(
                 control_high = int(state_control[high_key].sum())
             records.append(
                 {
-                    "timepoint_label": str(timepoint),
-                    "level3": state,
+                    "stimulation_duration": str(timepoint),
+                    "nk_state": state,
                     "n_case_cells": int(state_case.shape[0]),
                     "n_control_cells": int(state_control.shape[0]),
                     "n_case_donors": int(state_case[donor_key].nunique()),
@@ -365,17 +365,17 @@ def build_state_shifts(
     if result.empty:
         return result
     ranked: list[pd.DataFrame] = []
-    for _, frame in result.groupby("timepoint_label", observed=True, sort=True):
+    for _, frame in result.groupby("stimulation_duration", observed=True, sort=True):
         frame = frame.copy()
         frame["driver_rank"] = pd.Series(pd.NA, index=frame.index, dtype="Int64")
         ranked_index = frame.loc[frame["driver_eligible"] & frame["mean_exceedance_shift"].gt(0)].sort_values(
             ["high_exceedance_share_shift", "mean_exceedance_shift"], ascending=[False, False]
         ).index
         frame.loc[ranked_index, "driver_rank"] = np.arange(1, len(ranked_index) + 1, dtype=int)
-        ranked.append(frame.sort_values(["driver_rank", "level3"], na_position="last"))
+        ranked.append(frame.sort_values(["driver_rank", "nk_state"], na_position="last"))
     result = pd.concat(ranked, ignore_index=True)
     columns = [
-        "timepoint_label", "level3",
+        "stimulation_duration", "nk_state",
         "n_case_cells", "n_control_cells", "n_case_donors", "n_control_donors",
         "n_case_perturbations", "n_case_sample_units", "n_eligible_case_sample_units",
         "n_timepoint_control_sample_units", "n_valid_case_high_pool_sample_units",
@@ -400,13 +400,13 @@ def build_perturbation_exceedance_summary(
         float(cfg["state_summary"]["label_support_min"])
     )
     base = (
-        all_work.groupby(["timepoint_label", perturbation_key], observed=True)
+        all_work.groupby(["stimulation_duration", perturbation_key], observed=True)
         .agg(support_pass_fraction=("support_pass", "mean"))
         .reset_index()
     )
     work = _distribution_cells(all_work, cfg)
     cell_summary = (
-        work.groupby(["timepoint_label", perturbation_key], observed=True)
+        work.groupby(["stimulation_duration", perturbation_key], observed=True)
         .agg(
             n_cells=(perturbation_key, "size"),
             n_donors=(donor_key, "nunique"),
@@ -417,7 +417,7 @@ def build_perturbation_exceedance_summary(
         .reset_index()
     )
     donor_summary = (
-        work.groupby(["timepoint_label", perturbation_key, donor_key], observed=True)
+        work.groupby(["stimulation_duration", perturbation_key, donor_key], observed=True)
         .agg(
             donor_mean_exceedance=("healthy_timepoint_exceedance", "mean"),
             donor_high_fraction=("healthy_timepoint_q90_flag", "mean"),
@@ -425,7 +425,7 @@ def build_perturbation_exceedance_summary(
         .reset_index()
     )
     donor_balanced = (
-        donor_summary.groupby(["timepoint_label", perturbation_key], observed=True)
+        donor_summary.groupby(["stimulation_duration", perturbation_key], observed=True)
         .agg(
             donor_balanced_mean_exceedance=("donor_mean_exceedance", "mean"),
             donor_balanced_high_fraction=("donor_high_fraction", "mean"),
@@ -433,12 +433,12 @@ def build_perturbation_exceedance_summary(
         .reset_index()
     )
     result = (
-        cell_summary.merge(donor_balanced, on=["timepoint_label", perturbation_key], how="left")
-        .merge(base, on=["timepoint_label", perturbation_key], how="left")
+        cell_summary.merge(donor_balanced, on=["stimulation_duration", perturbation_key], how="left")
+        .merge(base, on=["stimulation_duration", perturbation_key], how="left")
     )
     control_label = str(cfg["design"]["control_label"])
     paired_records: list[dict[str, Any]] = []
-    for timepoint, frame in donor_summary.groupby("timepoint_label", observed=True, sort=True):
+    for timepoint, frame in donor_summary.groupby("stimulation_duration", observed=True, sort=True):
         control = frame.loc[
             frame[perturbation_key].astype(str).eq(control_label),
             [donor_key, "donor_mean_exceedance"],
@@ -458,23 +458,23 @@ def build_perturbation_exceedance_summary(
                 )
             paired_records.append(
                 {
-                    "timepoint_label": str(timepoint),
+                    "stimulation_duration": str(timepoint),
                     perturbation_key: perturbation,
                     "paired_no_stim_delta_mean": delta,
                     "n_paired_donors": n_paired,
                 }
             )
-    result = result.merge(pd.DataFrame(paired_records), on=["timepoint_label", perturbation_key], how="left")
-    result = result.rename(columns={perturbation_key: "perturbation"})
+    result = result.merge(pd.DataFrame(paired_records), on=["stimulation_duration", perturbation_key], how="left")
+    result = result.rename(columns={perturbation_key: "stimulation_condition"})
     result = result.sort_values(
-        ["timepoint_label", "paired_no_stim_delta_mean", "donor_balanced_mean_exceedance", "donor_balanced_high_fraction"],
+        ["stimulation_duration", "paired_no_stim_delta_mean", "donor_balanced_mean_exceedance", "donor_balanced_high_fraction"],
         ascending=[True, False, False, False],
         na_position="last",
     ).reset_index(drop=True)
-    result["shift_rank"] = result.groupby("timepoint_label", observed=True).cumcount() + 1
+    result["shift_rank"] = result.groupby("stimulation_duration", observed=True).cumcount() + 1
     return result[
         [
-            "timepoint_label", "perturbation", "n_cells", "n_donors",
+            "stimulation_duration", "stimulation_condition", "n_cells", "n_donors",
             "cell_mean_exceedance", "cell_median_exceedance",
             "donor_balanced_mean_exceedance", "donor_balanced_high_fraction",
             "paired_no_stim_delta_mean", "n_paired_donors", "mean_healthy_distance",
@@ -486,17 +486,17 @@ def _distribution_cells(mapped_obs: pd.DataFrame, cfg: Mapping[str, Any]) -> pd.
     perturbation_key = str(cfg["design"]["perturbation_key"])
     donor_key = str(cfg["design"]["donor_id_key"])
     metric_key = "healthy_timepoint_exceedance"
-    required = {"timepoint_label", perturbation_key, donor_key, metric_key}
+    required = {"stimulation_duration", perturbation_key, donor_key, metric_key}
     missing = sorted(required - set(mapped_obs.columns))
     if missing:
         raise KeyError(f"Mapped query is missing distribution fields: {missing}")
     work = mapped_obs.loc[
-        mapped_obs["timepoint_label"].notna()
+        mapped_obs["stimulation_duration"].notna()
         & mapped_obs[perturbation_key].notna()
         & mapped_obs[donor_key].notna()
         & mapped_obs[metric_key].notna()
     ].copy()
-    unit_keys = ["timepoint_label", perturbation_key, donor_key]
+    unit_keys = ["stimulation_duration", perturbation_key, donor_key]
     unit_sizes = work.groupby(unit_keys, observed=True)[metric_key].transform("size")
     return work.loc[
         unit_sizes.ge(int(cfg["design"].get("min_cells_per_sample_unit", 20)))
@@ -523,10 +523,10 @@ def prepare_design_obs(query_obs: pd.DataFrame, cfg: Mapping[str, Any]) -> pd.Da
     fallback = donor_compact.str.extract(r"(?P<donor>[A-Za-z]+\d+).*?(?P<timepoint>D\d+)")
     design["donor"] = strict["donor"].fillna(fallback["donor"]).fillna("")
     design["timepoint"] = strict["timepoint"].fillna(fallback["timepoint"]).fillna("")
-    design["timepoint_label"] = design["timepoint"].map(timepoint_map).fillna("")
-    design["donor_timepoint_parse_ok"] = design["donor"].ne("") & design["timepoint_label"].ne("")
+    design["stimulation_duration"] = design["timepoint"].map(timepoint_map).fillna("")
+    design["donor_timepoint_parse_ok"] = design["donor"].ne("") & design["stimulation_duration"].ne("")
     design["is_control"] = design[perturbation_key].eq(control_label)
-    design["analysis_group"] = design[perturbation_key] + " | " + design["timepoint_label"]
+    design["analysis_group"] = design[perturbation_key] + " | " + design["stimulation_duration"]
 
     sample_fields = [str(value) for value in design_cfg.get("sample_unit_fields", [donor_key, perturbation_key])]
     missing_sample_fields = [field for field in sample_fields if field not in design.columns]
@@ -564,13 +564,13 @@ def design_perturbation_control(obs, cfg):
     from .inputs import check_keys
     design = cfg['design']
     check_keys(obs, [design['donor_id_key'], design['perturbation_key']])
-    time_key = design.get('timepoint_key', 'timepoint_label')
+    time_key = design.get('timepoint_key', 'stimulation_duration')
     if time_key in obs:
         result = obs.copy()
         check_keys(result, [time_key])
-        result['timepoint_label'] = result[time_key].astype(str)
+        result['stimulation_duration'] = result[time_key].astype(str)
         result['is_control'] = result[design['perturbation_key']].astype(str).eq(design['control_label'])
-        result['sample_unit'] = result[[design['donor_id_key'], design['perturbation_key'], 'timepoint_label']].astype(str).agg('__'.join, axis=1)
+        result['sample_unit'] = result[[design['donor_id_key'], design['perturbation_key'], 'stimulation_duration']].astype(str).agg('__'.join, axis=1)
         return result
     result = prepare_design_obs(obs, cfg)
     if not result['donor_timepoint_parse_ok'].all():
@@ -582,7 +582,7 @@ def perturbation_control_unit_metrics(cells, cfg):
     donor = cfg['design']['donor_id_key']; treatment = cfg['design']['perturbation_key']
     state = cfg['mapping']['primary_label_key']; metric = 'healthy_timepoint_exceedance'
     work = cells.loc[cells[metric].notna()].copy()
-    keys = ['timepoint_label', donor, treatment]
+    keys = ['stimulation_duration', donor, treatment]
     sizes = work.groupby(keys, observed=True)[metric].transform('size')
     work['unit_eligible'] = sizes.ge(cfg['design']['min_cells_per_sample_unit'])
     result = work.groupby(keys + [state], observed=True).agg(n_cells=(metric, 'size'), mean_exceedance=(metric, 'mean'), median_exceedance=(metric, 'median'), high_fraction=('healthy_timepoint_q90_flag', 'mean'), high_cells=('healthy_timepoint_q90_flag', 'sum'), unit_eligible=('unit_eligible', 'first')).reset_index()
@@ -601,6 +601,6 @@ def perturbation_control_by_perturbation(cells, cfg):
         subset = cells.loc[cells[key].astype(str).isin([control, value])]
         result = build_state_shifts(subset, config)
         if not result.empty:
-            result.insert(1, 'perturbation', value)
+            result.insert(1, 'stimulation_condition', value)
             frames.append(result)
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()

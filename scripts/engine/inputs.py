@@ -6,6 +6,75 @@ import numpy as np
 import pandas as pd
 import json
 
+FIELD_ALIASES = {
+    "L1_Macro": "pathological_context",
+    "L4_Standard": "disease_condition",
+    "NK_manno_level2ex": "nk_compartment",
+    "NK_manno_level2ex_support": "nk_compartment_support",
+    "NK_manno_level3extend": "nk_state",
+    "NK_manno_level3extend_support": "nk_state_support",
+    "organ": "tissue",
+    "query": "atlas_partition",
+    "combined_batch": "mapping_batch",
+    "perturbation": "stimulation_condition",
+    "timepoint_label": "stimulation_duration",
+}
+
+
+def is_legacy_atlas(columns):
+    legacy_atlas_fields = {'L1_Macro', 'L2_System', 'L3_Category', 'L4_Standard',
+                           'NK_manno_level2ex', 'NK_manno_level3extend', 'query', 'organ'}
+    legacy_release_fields = {'donor_id', 'study_id', 'L1_Macro', 'L4_Standard', 'organ',
+                             'tissue', 'NK_manno_level2ex', 'NK_manno_level3extend', 'query'}
+    canonical_atlas_fields = {'pathological_context', 'nk_compartment', 'atlas_partition'}
+    return (legacy_atlas_fields.issubset(columns) or legacy_release_fields.issubset(columns)) and not canonical_atlas_fields.intersection(columns)
+
+
+def canonicalize_obs(obs):
+    result = obs.copy()
+    if is_legacy_atlas(result.columns):
+        # Original atlas exports also contain raw tissue/state annotations.
+        # Preserve those separately; the published analyses use organ and NK_manno_level3extend.
+        for old, new in [('organ', 'tissue'), ('NK_manno_level3extend', 'nk_state')]:
+            if new in result and not result[old].astype('string').equals(result[new].astype('string')):
+                legacy = 'legacy_' + new
+                if legacy in result:
+                    raise ValueError(f'Cannot preserve legacy metadata: {legacy!r} already exists')
+                result = result.rename(columns={new: legacy})
+    for old, new in FIELD_ALIASES.items():
+        if old in result:
+            if new not in result:
+                result = result.rename(columns={old: new})
+            else:
+                if not result[old].astype('string').equals(result[new].astype('string')):
+                    raise ValueError(f'Conflicting metadata columns {old!r} and {new!r}')
+                result = result.drop(columns=old)
+    return result
+
+
+def canonicalize_settings(settings):
+    result = {}
+    for key, value in settings.items():
+        if key in {'obs_columns', 'obs_constants', 'cohort_filters'} and isinstance(value, dict):
+            normalized = {}
+            for name, item in value.items():
+                canonical = FIELD_ALIASES.get(name, name)
+                if key == 'obs_columns' and isinstance(item, str):
+                    item = FIELD_ALIASES.get(item, item)
+                if canonical in normalized and normalized[canonical] != item:
+                    raise ValueError(f'Conflicting settings for metadata field {canonical!r}')
+                normalized[canonical] = item
+            result[key] = normalized
+        elif isinstance(value, dict):
+            result[key] = canonicalize_settings(value)
+        elif key.endswith('_key') and isinstance(value, str):
+            result[key] = FIELD_ALIASES.get(value, value)
+        elif (key.endswith('_keys') or key == 'sample_unit_fields') and isinstance(value, list):
+            result[key] = [FIELD_ALIASES.get(name, name) for name in value]
+        else:
+            result[key] = value
+    return result
+
 def normalize_string_series(series: pd.Series, fill_value: str = "Unknown") -> pd.Series:
     normalized = pd.Series(series, copy=True).astype("string").str.strip()
     normalized = normalized.replace(
@@ -57,22 +126,22 @@ def build_sample_unit_series(obs: pd.DataFrame, cfg: Dict[str, object]) -> pd.Se
     return sample_unit.astype(str)
 
 def ensure_workflow_config(adata: Any, cfg: Dict[str, object], *, require_latent: bool = True) -> Dict[str, object]:
-    cfg = dict(cfg)
+    cfg = canonicalize_settings(cfg)
     defaults = {
-        "disease_axis_key": "L1_Macro",
+        "disease_axis_key": "pathological_context",
         "normal_label": "Normal",
         "analysis_axis_key": None,
         "analysis_control_label": None,
         "analysis_case_groups": None,
         "cohort_filters": {},
-        "query_key": "query",
+        "query_key": "atlas_partition",
         "query_value": "1",
         "source_value": "0",
         "latent_key": "X_scpoliall",
-        "broad_group_key": "NK_manno_level2ex",
-        "fine_group_key": "NK_manno_level3extend",
+        "broad_group_key": "nk_compartment",
+        "fine_group_key": "nk_state",
         "donor_key": "donor_id",
-        "organ_key": "organ",
+        "organ_key": "tissue",
         "exclude_broad_groups": ["Decidua NK"],
         "exclude_fine_groups": [],
         "disease_groups": ["Tumor", "Infection"],
@@ -101,7 +170,7 @@ def ensure_workflow_config(adata: Any, cfg: Dict[str, object], *, require_latent
     if cfg["analysis_control_label"] is None:
         analysis_axis_key = str(cfg["analysis_axis_key"])
         analysis_values = set(normalize_string_series(adata.obs[analysis_axis_key]).astype(str).unique().tolist())
-        if analysis_axis_key == "L4_Standard" and "Healthy (Normal)" in analysis_values:
+        if analysis_axis_key == "disease_condition" and "Healthy (Normal)" in analysis_values:
             cfg["analysis_control_label"] = "Healthy (Normal)"
         else:
             cfg["analysis_control_label"] = cfg["normal_label"]
@@ -113,19 +182,19 @@ def ensure_workflow_config(adata: Any, cfg: Dict[str, object], *, require_latent
         cfg["sample_unit_fallback_keys"] = [cfg["donor_key"], cfg["analysis_axis_key"]]
 
     alias_candidates = {
-        cfg["fine_group_key"]: ["NK_manno_level3extend", "NK_manno_level3ex2", "NK_manno_level3ex", "nk_level3"],
-        cfg["broad_group_key"]: ["NK_manno_level2ex", "NK_manno_level2", "nk_level2"],
-        cfg["donor_key"]: ["donor_id", "donor", "sample_id", "sample"],
-        cfg["organ_key"]: ["organ", "tissue_general", "Organ_label"],
-        cfg["disease_axis_key"]: ["L1_Macro", "disease_level1", "condition"],
-        cfg["analysis_axis_key"]: ["L1_Macro", "L4_Standard", "disease_level1", "condition"],
+        "fine_group_key": ["nk_state", "NK_manno_level3ex2", "NK_manno_level3ex", "nk_level3"],
+        "broad_group_key": ["nk_compartment", "NK_manno_level2", "nk_level2"],
+        "donor_key": ["donor_id", "donor", "sample_id", "sample"],
+        "organ_key": ["tissue", "tissue_general", "Organ_label"],
+        "disease_axis_key": ["pathological_context", "disease_level1", "condition"],
+        "analysis_axis_key": ["pathological_context", "disease_condition", "disease_level1", "condition"],
     }
-    for preferred_key, aliases in alias_candidates.items():
-        if preferred_key in adata.obs.columns:
+    for setting, aliases in alias_candidates.items():
+        if cfg[setting] in adata.obs.columns:
             continue
         for alias in aliases:
             if alias in adata.obs.columns:
-                cfg[preferred_key] = alias
+                cfg[setting] = alias
                 break
 
     required_obs = [
@@ -187,22 +256,22 @@ def build_obs_table(adata: Any, cfg: Dict[str, object]) -> pd.DataFrame:
     return obs
 
 PERTURBATION_CONTROL_DEFAULTS = {'mapping': {'latent_key': 'X_scpoliall',
-             'primary_label_key': 'NK_manno_level3extend',
-             'secondary_label_key': 'NK_manno_level2ex',
-             'condition_keys': ['combined_batch', 'donor_id'],
+             'primary_label_key': 'nk_state',
+             'secondary_label_key': 'nk_compartment',
+             'condition_keys': ['mapping_batch', 'donor_id'],
              'query_label_keys': ['NK_poli_manno_v1',
                                   'NK_poli_manno_low',
                                   'NK_poli_manno_v3'],
              'unknown_label': 'unlabeled',
              'assignment_k': 30,
              'random_seed': 0},
- 'design': {'perturbation_key': 'perturbation',
+ 'design': {'perturbation_key': 'stimulation_condition',
             'donor_id_key': 'donor_id',
             'control_label': 'No stimulation',
             'timepoint_map': {'D2': 'acute', 'D7': 'chronic'},
-            'sample_unit_fields': ['donor_id', 'perturbation'],
+            'sample_unit_fields': ['donor_id', 'stimulation_condition'],
             'min_cells_per_sample_unit': 20},
- 'healthy_reference': {'query_key': 'query', 'query_value': 0, 'k': 30},
+ 'healthy_reference': {'query_key': 'atlas_partition', 'query_value': 0, 'k': 30},
  'healthy_timepoint_reference': {'min_control_cells': 20, 'min_control_donors': 2},
  'state_summary': {'label_support_min': 0.6,
              'min_case_cells': 50,
@@ -224,7 +293,7 @@ def load_config(path):
     import yaml
     path = Path(path).resolve()
     with path.open() as handle:
-        cfg = yaml.safe_load(handle)
+        cfg = canonicalize_settings(yaml.safe_load(handle))
     if cfg.get('profile') not in {'matched_control', 'perturbation_control'}:
         raise ValueError('Choose profile explicitly: matched_control or perturbation_control')
     if cfg.get('input_mode') not in {'mapped', 'raw'}:
@@ -253,7 +322,7 @@ def read_atlas(path, latent_key='X_scpoliall'):
     with h5py.File(path, 'r') as f:
         if latent_key not in f['obsm']:
             raise KeyError(f'{path}: missing obsm/{latent_key}')
-        a = ad.AnnData(obs=read_elem(f['obs']))
+        a = ad.AnnData(obs=canonicalize_obs(read_elem(f['obs'])))
         a.obsm[latent_key] = read_elem(f['obsm'][latent_key])
     if not a.obs_names.is_unique:
         raise ValueError(f'{path}: duplicate cell IDs')
@@ -264,10 +333,11 @@ def read_atlas(path, latent_key='X_scpoliall'):
 
 
 def read_cells(path, text_columns=()):
-    labels = {'cell_id', 'obs_name', 'donor_id', 'sample_unit', 'analysis_sample_unit', 'L1_Macro', 'L4_Standard', 'organ', 'perturbation', 'timepoint_label', 'NK_manno_level2ex', 'NK_manno_level3extend', *text_columns}
+    labels = {'cell_id', 'obs_name', 'donor_id', 'sample_unit', 'analysis_sample_unit', 'pathological_context', 'disease_condition', 'tissue', 'stimulation_condition', 'stimulation_duration', 'nk_compartment', 'nk_state', *text_columns}
+    labels.update(old for old, new in FIELD_ALIASES.items() if new in labels)
     result = pd.read_csv(path, keep_default_na=False, na_values=[''], float_precision='round_trip', index_col=0, dtype={k: str for k in labels})
     result.index = result.index.astype(str)
-    return result
+    return canonicalize_obs(result)
 
 
 def json_write(path, payload):
@@ -292,11 +362,15 @@ def check_keys(obs, keys):
 
 
 def adapt_obs(obs, cfg):
+    obs = canonicalize_obs(obs)
+    cfg = canonicalize_settings(cfg)
     result = obs.copy()
     for destination, source in cfg.get('obs_columns', {}).items():
+        if source not in obs:
+            source = FIELD_ALIASES.get(source, source)
         if source not in obs:
             raise KeyError(f'obs_columns source missing: {source}')
         result[destination] = obs[source].copy()
     for column, value in cfg.get('obs_constants', {}).items():
         result[column] = value
-    return result
+    return canonicalize_obs(result)

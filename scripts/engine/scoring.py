@@ -289,7 +289,7 @@ def assign_healthy_timepoint_exceedance(
     exceedance_key = "healthy_timepoint_exceedance"
     high_key = "healthy_timepoint_q90_flag"
     required = {
-        state_key, support_key, perturbation_key, donor_key, "timepoint_label", distance_key,
+        state_key, support_key, perturbation_key, donor_key, "stimulation_duration", distance_key,
     }
     missing = sorted(required - set(mapped_obs.columns))
     if missing:
@@ -302,10 +302,10 @@ def assign_healthy_timepoint_exceedance(
     valid = (
         support_pass
         & result[state_key].notna()
-        & result["timepoint_label"].notna()
+        & result["stimulation_duration"].notna()
         & result[distance_key].notna()
     )
-    grouped = result.loc[valid].groupby("timepoint_label", observed=True, sort=True)
+    grouped = result.loc[valid].groupby("stimulation_duration", observed=True, sort=True)
     for timepoint, group in grouped:
         control = group.loc[group[perturbation_key].astype(str).eq(control_label)]
         n_control_cells = int(control.shape[0])
