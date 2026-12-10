@@ -37,7 +37,7 @@ python3.9 -m pip install -r scripts/requirements-mapping.txt
 
 Exceedance analysis of 1,138 mapped NK cells from three donors after chronic IFNβ stimulation and matched unstimulated controls.
 
-Download [hnka-perturbation-demo.zip](https://github.com/F1Meng/HNKA/releases/tag/demo-perturbation-v1) from the release's **Assets** into the repository directory.
+Download [hnka-perturbation-demo.zip](https://github.com/F1Meng/HNKA/releases/download/demo/hnka-perturbation-demo.zip) into the repository directory.
 
 ```bash
 unzip hnka-perturbation-demo.zip
