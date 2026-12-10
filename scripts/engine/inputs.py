@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 import numpy as np
 import pandas as pd
-import json
 
 FIELD_ALIASES = {
     "L1_Macro": "pathological_context",
@@ -74,6 +73,13 @@ def canonicalize_settings(settings):
         else:
             result[key] = value
     return result
+
+def _clean_string_series(values: Iterable[object]) -> pd.Series:
+    series = pd.Series(values, copy=False)
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        series = series.astype(object)
+    return series.where(pd.notna(series), "").astype(str).str.strip()
+
 
 def normalize_string_series(series: pd.Series, fill_value: str = "Unknown") -> pd.Series:
     normalized = pd.Series(series, copy=True).astype("string").str.strip()
@@ -338,10 +344,6 @@ def read_cells(path, text_columns=()):
     result = pd.read_csv(path, keep_default_na=False, na_values=[''], float_precision='round_trip', index_col=0, dtype={k: str for k in labels})
     result.index = result.index.astype(str)
     return canonicalize_obs(result)
-
-
-def json_write(path, payload):
-    Path(path).write_text(json.dumps(payload, indent=2, ensure_ascii=False, default=lambda x: x.item() if isinstance(x, np.generic) else str(x)))
 
 
 def new_output(path):

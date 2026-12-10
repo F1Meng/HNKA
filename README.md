@@ -9,11 +9,15 @@ HNKA is a single-cell atlas of human natural killer cells across tissues and dis
 
 [![HNKA disease extension across tissues and disease conditions](assets/HNKAd.png)](assets/HNKAd.png)
 
+The collection comprises approximately 1 million cells, with 901,433 NK cells retained after quality control.
+
 </details>
 
 ## Installation
 
 Linux, Python 3.9.
+
+No specific non-standard hardware is required.
 
 ```bash
 git clone https://github.com/F1Meng/HNKA.git
@@ -31,19 +35,24 @@ python3.9 -m pip install -r scripts/requirements-mapping.txt
 
 ## Demo
 
-A synthetic example is provided in [examples/](examples/).
+Exceedance analysis of 1,138 mapped NK cells from three donors after chronic IFNβ stimulation and matched unstimulated controls.
+
+Download [hnka-perturbation-demo.zip](https://github.com/F1Meng/HNKA/releases/tag/demo-perturbation-v1) from the release's **Assets** into the repository directory.
 
 ```bash
+unzip hnka-perturbation-demo.zip
 python3.9 scripts/run_exceedance.py analyze --config examples/demo.yaml
 ```
 
 The demo takes approximately 1–2 minutes on the tested system.
 
-Example output: `outputs/demo/figures/mean_exceedance_density_acute.png`.
+Example output: `outputs/demo/figures/mean_exceedance_density_chronic.png`.
 
-![Mean exceedance distributions from the synthetic demo](assets/demo_exceedance_density.png)
+![Mean exceedance distributions after chronic IFNβ stimulation](assets/demo_exceedance_density.png)
 
 ## Data and models
+
+Request access on the resource pages before downloading.
 
 | Resource | Hugging Face repository |
 | --- | --- |

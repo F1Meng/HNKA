@@ -266,13 +266,10 @@ def _query_neighbor_index(index: Any, query: np.ndarray, n_neighbors: int, backe
     return np.asarray(indices), np.asarray(distances)
 
 def empirical_percentile(values: np.ndarray, reference_values: np.ndarray) -> np.ndarray:
-    values = np.asarray(values, dtype=float)
-    reference = np.sort(np.asarray(reference_values, dtype=float))
+    reference = np.asarray(reference_values, dtype=float)
     if reference.size == 0:
         raise ValueError("Empirical percentile requires a non-empty reference")
-    result = ecdf(values, reference, "midrank")
-
-    return result
+    return ecdf(values, reference, "midrank")
 
 def assign_healthy_timepoint_exceedance(
     mapped_obs: pd.DataFrame,
@@ -306,7 +303,7 @@ def assign_healthy_timepoint_exceedance(
         & result[distance_key].notna()
     )
     grouped = result.loc[valid].groupby("stimulation_duration", observed=True, sort=True)
-    for timepoint, group in grouped:
+    for _, group in grouped:
         control = group.loc[group[perturbation_key].astype(str).eq(control_label)]
         n_control_cells = int(control.shape[0])
         n_control_donors = int(control[donor_key].nunique())

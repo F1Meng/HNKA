@@ -90,7 +90,7 @@ def plot_density(means, prefix, title):
     if not groups:
         ax.text(0.5, 0.5, "No eligible donors", transform=ax.transAxes, ha="center")
     ax.set(xlim=(0, 1), yticks=ticks, yticklabels=labels, xlabel="mean exceedance",
-           ylabel="Relative density (each peak normalized)", title=title)
+           ylabel="Relative density", title=title)
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
     _save(fig, prefix)
