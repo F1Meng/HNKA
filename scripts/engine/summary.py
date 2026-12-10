@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 import numpy as np
 import pandas as pd
+from .inputs import _clean_string_series
 
 def build_sample_score_table(
     scope_df: pd.DataFrame,
@@ -534,13 +535,6 @@ def prepare_design_obs(query_obs: pd.DataFrame, cfg: Mapping[str, Any]) -> pd.Da
         raise KeyError(f"sample_unit_fields are missing from query obs: {missing_sample_fields}")
     design["sample_unit"] = design[sample_fields].astype(str).agg("__".join, axis=1)
     return design
-
-def _clean_string_series(values: Iterable[object]) -> pd.Series:
-    series = pd.Series(values, copy=False)
-    if isinstance(series.dtype, pd.CategoricalDtype):
-        series = series.astype(object)
-    return series.where(pd.notna(series), "").astype(str).str.strip()
-
 
 def standardize(table, profile):
     table = table.copy()

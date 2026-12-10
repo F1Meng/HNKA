@@ -6,12 +6,7 @@ import numpy as np
 import pandas as pd
 import pickle, random
 from .scoring import _build_neighbor_index, _query_neighbor_index
-
-def _clean_string_series(values: Iterable[object]) -> pd.Series:
-    series = pd.Series(values, copy=False)
-    if isinstance(series.dtype, pd.CategoricalDtype):
-        series = series.astype(object)
-    return series.where(pd.notna(series), "").astype(str).str.strip()
+from .inputs import _clean_string_series
 
 def _clean_gene_index(values: Iterable[object]) -> pd.Index:
     return pd.Index(_clean_string_series(values).tolist())

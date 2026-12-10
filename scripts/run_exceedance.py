@@ -90,7 +90,7 @@ def analyze(cfg):
         tables = summary.build_matched_control_tables(cells, effective)
     else:
         cells = query.obs.copy()
-        source, ids = score.source_geometry(atlas, effective, profile)
+        source, _ = score.source_geometry(atlas, effective, profile)
         geometrical = score.score_perturbation_control_geometry(source, np.asarray(query.obsm[effective['mapping']['latent_key']], dtype=np.float32), effective)
         geometrical.index = cells.index
         for column in geometrical:

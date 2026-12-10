@@ -32,5 +32,4 @@ demo/
 .envrc
 *.pem
 *.key
-!/examples/atlas.h5ad
-!/examples/query_mapped.h5ad
+/hnka-*-demo/

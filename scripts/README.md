@@ -2,7 +2,7 @@
 
 ## Reference resources
 
-Download the atlas and frozen reference from [HNKA](https://huggingface.co/datasets/F1Meng/HNKA), and mapping models from [HNKA-model](https://huggingface.co/F1Meng/HNKA-model).
+Request access to [HNKA](https://huggingface.co/datasets/F1Meng/HNKA) and [HNKA-model](https://huggingface.co/F1Meng/HNKA-model) on their resource pages, then download the atlas, frozen reference and mapping models.
 
 From the repository root:
 
@@ -17,7 +17,7 @@ hf download F1Meng/HNKA-model healthy_reference/model_params.pt healthy_referenc
 
 ## Input data
 
-H5AD with raw NK-cell counts in `X`, unique cell identifiers and gene symbols in `var_names`, `var["gene_name"]` or `var["feature_name"]`. At least 80% of the model's 3,000-gene panel must be present.
+H5AD with raw NK-cell counts in `X` and gene symbols in `var_names`, `var["gene_name"]` or `var["feature_name"]`.
 
 Query metadata in `obs`:
 
@@ -25,8 +25,8 @@ Query metadata in `obs`:
 | --- | --- |
 | `donor_id` | Donor identifier |
 | `mapping_batch` | Batch condition for atlas mapping |
-| `stimulation_condition` | Cytokine stimulation condition, including `No stimulation` controls; required for stimulation analysis |
-| `stimulation_duration` | `acute` (2 days) or `chronic` (7 days); required for stimulation analysis |
+| `stimulation_condition` | Cytokine stimulation condition, including `No stimulation` controls |
+| `stimulation_duration` | `acute` (2 days) or `chronic` (7 days) |
 
 Atlas fields: `pathological_context`, `disease_condition`, `tissue`, `nk_compartment`, `nk_state` and `atlas_partition` (`0`: reference; `1`: analysis, including Normal controls).
 
@@ -52,7 +52,7 @@ For mapped input, set `paths.mapped_h5ad` and run `analyze`. Required fields:
 
 Paths are relative to the YAML file. Custom input columns can be assigned through `obs_columns`.
 
-To plot existing results:
+Plotting:
 
 ```bash
 python3.9 scripts/run_exceedance.py plot --config scripts/configs/external_query.yaml
