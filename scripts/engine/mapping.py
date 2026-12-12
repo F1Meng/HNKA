@@ -59,12 +59,18 @@ def _prepare_query_for_model(query: Any, model_genes: pd.Index, cfg: Mapping[str
         prepared.var_names = _clean_gene_index(prepared.var_names)
     else:
         prepared.var_names = _clean_gene_index(prepared.var[best_source])
+    duplicate_genes = prepared.var_names[prepared.var_names.duplicated()]
+    if duplicate_genes.isin(model_genes).any():
+        raise ValueError("Query contains duplicate model genes; resolve ambiguous columns before mapping")
     prepared.var_names_make_unique()
 
     for key in cfg["mapping"]["condition_keys"]:
         if key not in prepared.obs.columns:
             raise KeyError(f"Query obs is missing model condition key {key!r}")
-        prepared.obs[str(key)] = _clean_string_series(prepared.obs[str(key)]).to_numpy()
+        values = _clean_string_series(prepared.obs[str(key)])
+        if values.eq("").any():
+            raise ValueError(f"Missing values in model condition {key!r}")
+        prepared.obs[str(key)] = values.to_numpy()
     unknown = str(cfg["mapping"].get("unknown_label", "unlabeled"))
     for key in cfg["mapping"]["query_label_keys"]:
         prepared.obs[str(key)] = unknown
@@ -152,7 +158,16 @@ def map_query(cfg, output_path):
         if key != canonical:
             model_query.obs[key] = query.obs[canonical].copy()
     prepared = _prepare_query_for_model(model_query, genes, model_settings)
+    # Register new condition embeddings in a stable order, independent of input rows.
+    input_names = prepared.obs_names.copy()
+    condition_keys = list(attr['condition_keys_'])
+    registration = prepared.obs[condition_keys].astype(str).rename_axis(None)
+    registration['__mapping_cell_id'] = prepared.obs_names.astype(str)
+    registration_names = registration.sort_values(condition_keys + ['__mapping_cell_id'], kind='stable').index
+    prepared = prepared[registration_names].copy()
     model = scPoli.load_query_data(adata=prepared, reference_model=str(model_dir), labeled_indices=[], unknown_ct_names=[settings['mapping']['unknown_label']], map_location=None if torch.cuda.is_available() else torch.device('cpu'))
+    # Restore cell order and align columns even when scPoli only padded missing genes.
+    model.adata = model.adata[input_names, genes].copy()
     model.model.eval()
     if torch.cuda.is_available():
         model.model.cuda(); model.model.eval()

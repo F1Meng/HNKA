@@ -260,7 +260,12 @@ def _build_neighbor_index(reference: np.ndarray, n_neighbors: int, seed: int, ba
 def _query_neighbor_index(index: Any, query: np.ndarray, n_neighbors: int, backend: str) -> tuple[np.ndarray, np.ndarray]:
     query = np.asarray(query, dtype=np.float32)
     if backend == "pynndescent":
-        indices, distances = index.query(query, k=int(n_neighbors))
+        # Give approximate search the same unique query rows for every permutation.
+        # Restore caller order, including duplicate coordinates, after searching.
+        ordered_query, inverse = np.unique(query, axis=0, return_inverse=True)
+        inverse = inverse.reshape(-1)
+        ordered_indices, ordered_distances = index.query(ordered_query, k=int(n_neighbors))
+        indices, distances = ordered_indices[inverse], ordered_distances[inverse]
     else:
         distances, indices = index.kneighbors(query, n_neighbors=int(n_neighbors))
     return np.asarray(indices), np.asarray(distances)
